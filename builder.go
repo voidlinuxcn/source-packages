@@ -33,11 +33,6 @@ func capture(dir, name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(data)), err
 }
 
-func hasCommand(name string) bool {
-	_, err := exec.LookPath(name)
-	return err == nil
-}
-
 func nativeExists(name string) bool {
 	_, err := capture("", "xbps-query", "-R", "-p", "pkgver", name)
 	return err == nil

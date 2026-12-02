@@ -131,17 +131,7 @@ func run(args []string) error {
 	case req.command == "sync":
 		fmt.Printf("Catalog refreshed (%d recipes).\n", len(index.Packages))
 	case req.command == "query" && req.search:
-		if hasCommand("xbps-query") {
-			// XBPS returns nonzero if the search has no matches.
-			_ = invoke("", "xbps-query", "-Rs", req.name)
-		}
-		arch, _ := capture("", "xbps-uhelper", "arch")
-		term := strings.ToLower(req.name)
-		for _, p := range index.Packages {
-			if strings.Contains(strings.ToLower(p.Name+" "+p.Description), term) {
-				fmt.Printf("[local/%s] %s-%s %s [%s]\n", p.Provider, p.Name, p.Version, p.Description, compatibility(p, arch))
-			}
-		}
+		search(index, req.name)
 	case req.upgrade:
 		return app.upgrade(index)
 	default:
