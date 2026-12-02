@@ -1,0 +1,42 @@
+name: Deploy package index
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '19 0,6,12,18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test ./... && go vet ./...
+      - run: ./generate-index
+      - name: Build vcn for Void
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          mkdir -p dist/download
+          GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/download/vcn-x86_64 .
+          GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/download/vcn-aarch64 .
+          (cd dist/download && sha256sum vcn-* > SHA256SUMS)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/deploy-pages@v4
+        id: deploy

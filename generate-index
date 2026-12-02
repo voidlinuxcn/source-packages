@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+output=$(realpath -m -- "${1:-dist}")
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$output/api/v1"
+cp -a site/. "$output/"
+touch "$output/.nojekyll"
+
+upstream=https://github.com/void-linux/void-packages.git
+upstream_sha=$(git ls-remote "$upstream" refs/heads/master | cut -f1)
+[[ $upstream_sha =~ ^[0-9a-f]{40}$ ]]
+
+field() {
+    local value
+    value=$(sed -n "s/^$1=//p" "$2")
+    value=${value#\"}
+    value=${value%\"}
+    printf '%s\n' "$value"
+}
+
+record() {
+    local name=$1 provider=$2 url=$3 sha=$4 template=$5
+    local version revision
+    version=$(field version "$template")
+    revision=$(field revision "$template")
+    [[ $(field pkgname "$template") == "$name" ]]
+    [[ $version =~ ^[a-zA-Z0-9.+]+$ && $revision =~ ^[0-9]+$ ]]
+    jq -n --arg name "$name" --arg provider "$provider" --arg git "$url" \
+        --arg commit "$sha" --arg version "${version}_${revision}" \
+        --arg description "$(field short_desc "$template")" \
+        --arg arch "$(field archs "$template")" \
+        --arg homepage "$(field homepage "$template")" \
+        '{name:$name, pkgbase:$name, provider:$provider, git:$git, commit:$commit,
+          version:$version, description:$description, homepage:$homepage,
+          arch:($arch | split(" ") | map(select(length > 0)))}'
+}
+
+while IFS= read -r name; do
+    [[ $name =~ ^[a-z0-9][a-z0-9+._-]*$ ]]
+    url="https://github.com/voidlinuxcn/pkg-$name.git"
+    git clone --quiet --depth=1 "$url" "$tmp/$name"
+    sha=$(git -C "$tmp/$name" rev-parse HEAD)
+    record "$name" community "$url" "$sha" "$tmp/$name/srcpkgs/$name/template" >"$tmp/$name.json"
+done < repositories.txt
+
+# Expose the official restricted recipe without importing its source.
+curl --fail --silent --show-error --location --retry 2 \
+    "https://raw.githubusercontent.com/void-linux/void-packages/$upstream_sha/srcpkgs/google-chrome/template" \
+    > "$tmp/chrome.template"
+record google-chrome official "$upstream" "$upstream_sha" "$tmp/chrome.template" >"$tmp/google-chrome.json"
+jq -s --arg commit "$upstream_sha" '{schema:1, upstream:$commit, packages:sort_by(.name)}' "$tmp/"*.json \
+    > "$output/api/v1/packages.json"

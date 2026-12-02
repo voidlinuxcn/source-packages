@@ -1,0 +1,202 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+func command(dir, name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	return cmd
+}
+
+func invoke(dir, name string, args ...string) error {
+	cmd := command(dir, name, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func capture(dir, name string, args ...string) (string, error) {
+	data, err := command(dir, name, args...).Output()
+	return strings.TrimSpace(string(data)), err
+}
+
+func hasCommand(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+func nativeExists(name string) bool {
+	_, err := capture("", "xbps-query", "-R", "-p", "pkgver", name)
+	return err == nil
+}
+
+func checkout(dir, url, commit string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); errors.Is(err, os.ErrNotExist) {
+		if err := invoke(dir, "git", "init", "--quiet"); err != nil {
+			return err
+		}
+	}
+	if command(dir, "git", "cat-file", "-e", commit+"^{commit}").Run() != nil {
+		if err := invoke(dir, "git", "fetch", "--quiet", "--depth=1", url, commit); err != nil {
+			return err
+		}
+	}
+	return invoke(dir, "git", "checkout", "--quiet", "--detach", commit)
+}
+
+func (a app) build(index catalog, p recipe, install bool) error {
+	if os.Geteuid() == 0 {
+		return fmt.Errorf("run vcn as a regular user; only XBPS installation uses sudo")
+	}
+	arch, err := capture("", "xbps-uhelper", "arch")
+	if err != nil {
+		return fmt.Errorf("cannot detect the Void XBPS architecture: %w", err)
+	}
+	if len(p.Arch) != 0 && !slices.Contains(p.Arch, arch) {
+		return fmt.Errorf("%s does not support %s", p.Name, arch)
+	}
+	if err := os.MkdirAll(a.cache, 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(a.cache, "build.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+
+	tree := filepath.Join(a.cache, "void-packages")
+	if err := checkout(tree, upstream, index.Upstream); err != nil {
+		return err
+	}
+	recipeDir := filepath.Join("srcpkgs", p.Pkgbase)
+	recipeTree := tree
+	if p.Provider == "community" {
+		recipeTree, err = os.MkdirTemp(a.cache, "recipe-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(recipeTree)
+		if err := checkout(recipeTree, p.Git, p.Commit); err != nil {
+			return err
+		}
+	}
+	template := filepath.Join(recipeTree, recipeDir, "template")
+	data, err := os.ReadFile(template)
+	if err != nil {
+		return err
+	}
+	files, err := capture(recipeTree, "git", "ls-tree", "-r", "--name-only", p.Commit, "--", recipeDir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\n%s %s\n%s at %s\n\n%s\n\n%s\n\nBuild this recipe? [y/N] ", p.Name, p.Version, p.Git, p.Commit, files, data)
+	in := bufio.NewScanner(os.Stdin)
+	if !in.Scan() || !slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(in.Text()))) {
+		return fmt.Errorf("build cancelled")
+	}
+	if p.Provider == "community" {
+		destination := filepath.Join(tree, recipeDir)
+		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("refusing to overwrite %s", destination)
+		}
+		defer os.RemoveAll(destination)
+		if err := invoke("", "cp", "-a", filepath.Join(recipeTree, recipeDir), destination); err != nil {
+			return err
+		}
+	}
+	if err := writeFile(filepath.Join(tree, "etc", "conf.vcn"), []byte("XBPS_ALLOW_RESTRICTED=yes\n")); err != nil {
+		return err
+	}
+	if err := invoke(tree, "./xbps-src", "-c", "vcn", "pkg", p.Pkgbase); err != nil {
+		return err
+	}
+
+	pkgver := p.Name + "-" + p.Version
+	root := filepath.Join(tree, "hostdir", "binpkgs")
+	for _, repo := range []string{root, filepath.Join(root, "nonfree")} {
+		for _, packageArch := range []string{arch, "noarch"} {
+			artifact := filepath.Join(repo, pkgver+"."+packageArch+".xbps")
+			if _, err := os.Stat(artifact); err != nil {
+				continue
+			}
+			fmt.Println(artifact)
+			if !install {
+				return nil
+			}
+			if err := invoke("", "sudo", "xbps-install", "-R", repo, pkgver); err != nil {
+				return err
+			}
+			installed, err := capture("", "xbps-query", "-p", "pkgver", p.Name)
+			if err != nil || installed != pkgver {
+				return fmt.Errorf("%s was not installed at the requested version", p.Name)
+			}
+			if err := os.MkdirAll(a.state, 0700); err != nil {
+				return err
+			}
+			data, err := json.Marshal(p)
+			if err != nil {
+				return err
+			}
+			return writeFile(filepath.Join(a.state, p.Name+".json"), data)
+		}
+	}
+	return fmt.Errorf("expected XBPS artifact for %s not found", pkgver)
+}
+
+func (a app) upgrade(index catalog) error {
+	entries, err := os.ReadDir(a.state)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(a.state, entry.Name()))
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		var old recipe
+		if err := json.Unmarshal(data, &old); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		current, ok := index.find(old.Name)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "vcn: %s is no longer in the catalog\n", old.Name)
+			continue
+		}
+		installed, err := capture("", "xbps-query", "-p", "pkgver", old.Name)
+		if err != nil || installed != old.Name+"-"+old.Version || current.Version == old.Version {
+			continue
+		}
+		if err := a.build(index, current, true); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}

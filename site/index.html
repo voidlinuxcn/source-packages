@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>源码软件包 · Void Linux CN</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./catalog.js" defer></script>
+</head>
+<body>
+  <header><a href="./">Void Linux CN</a><nav><a href="https://github.com/voidlinuxcn/void-packages">二进制软件源</a><a href="https://github.com/voidlinuxcn/aur">项目源码</a></nav></header>
+  <main>
+    <div class="intro">
+      <h1>源码软件包</h1>
+      <p>查找 Void 配方，在本机生成并安装 XBPS 软件包。</p>
+    </div>
+    <label for="search">搜索软件包</label>
+    <input id="search" type="search" placeholder="输入包名或描述" autocomplete="off">
+    <p id="status" role="status">正在加载索引…</p>
+    <section id="packages" aria-label="软件包"></section>
+    <section class="helper" id="vcn">
+      <h2>vcn</h2>
+      <p>用 XBPS 风格的命令搜索二进制源和源码配方。</p>
+      <pre><code>vcn query -Rs qq
+vcn install linuxqq</code></pre>
+      <div class="links">
+        <a href="./download/vcn-x86_64">下载 x86_64</a>
+        <a href="./download/vcn-aarch64">下载 aarch64</a>
+        <a href="./download/SHA256SUMS">SHA-256</a>
+      </div>
+    </section>
+  </main>
+  <footer><a href="./api/v1/packages.json">JSON 索引</a><a href="https://github.com/voidlinuxcn/aur/issues">报告问题</a></footer>
+</body>
+</html>

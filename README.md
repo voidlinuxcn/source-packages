@@ -1,0 +1,27 @@
+# Void Linux CN 源码软件包
+
+每个源包使用一个 `pkg-<pkgbase>` 仓库。GitHub Pages 提供包目录和静态 JSON 索引。受限软件包由用户自己的机器构建。公开二进制软件源继续由 [void-packages](https://github.com/voidlinuxcn/void-packages) 管理。
+
+- [Linux QQ 配方](https://github.com/voidlinuxcn/pkg-linuxqq)
+- [Google Chrome 官方配方](https://github.com/void-linux/void-packages/tree/master/srcpkgs/google-chrome)
+
+## vcn
+
+从 [目录站](https://voidlinuxcn.github.io/aur/#vcn) 下载对应架构的独立 Go 程序，可安装到 `~/.local/bin/vcn`。本地构建需要 Void Linux、`git`、`bash`、可用的 XBPS 命令和官方 `xbps-src` 所要求的命名空间支持。第一次使用会检出并初始化缓存中的官方构建树。
+
+```sh
+vcn query -Rs qq
+vcn query -R linuxqq
+vcn build linuxqq
+vcn install linuxqq
+vcn install --source google-chrome
+vcn install -Su
+```
+
+`vcn install` 优先使用 XBPS 已配置的仓库。源码构建前会显示配方、文件清单和固定 Git 提交。构建使用普通用户，安装由 `sudo xbps-install` 执行。`vcn install -Su` 先更新系统的 XBPS 软件包，然后更新由 vcn 安装并记录的源码包。配方更新应递增 version 或 revision。
+
+## 收录配方
+
+每个仓库保留 `srcpkgs/<pkgbase>/template` 和完整的配方文件。在 `repositories.txt` 加入包名。CI 从经过审核的配方分支生成索引，记录版本、架构、仓库地址和提交号，并定时刷新。索引生成只读取模板元数据。第一版收录单输出、依赖可从 Void 软件源取得的配方。
+
+本机可运行 `./generate-index` 生成 `dist/`。用 `VCN_INDEX_FILE` 指向生成的 JSON 可在部署之前测试 helper。

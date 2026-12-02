@@ -1,0 +1,36 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestXBPSStyleArguments(t *testing.T) {
+	for _, args := range [][]string{{"query", "-Rs", "QQ"}, {"install", "-Su"}, {"install", "--source", "linuxqq"}} {
+		if _, err := parse(args); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{{"build", "../../foo"}, {"install", "-Su", "linuxqq"}, {"query", "-Z", "QQ"}} {
+		if _, err := parse(args); err == nil {
+			t.Errorf("accepted invalid command %q", args)
+		}
+	}
+}
+
+func TestCatalogPinsCommunityRecipe(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	pkg := recipe{Name: "linuxqq", Pkgbase: "linuxqq", Version: "3.2.36.55123_1",
+		Provider: "community", Git: "https://github.com/voidlinuxcn/pkg-linuxqq.git", Commit: sha}
+	index := catalog{Schema: 1, Upstream: sha, Packages: []recipe{pkg}}
+	data, _ := json.Marshal(index)
+	if _, err := decodeCatalog(data); err != nil {
+		t.Fatal(err)
+	}
+	index.Packages[0].Git = "https://example.com/pkg-linuxqq.git"
+	data, _ = json.Marshal(index)
+	if _, err := decodeCatalog(data); err == nil {
+		t.Fatal("accepted an unregistered Git origin")
+	}
+}
