@@ -7,20 +7,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: false
@@ -35,8 +30,32 @@ jobs:
           GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o dist/download/vcn-x86_64 .
           GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o dist/download/vcn-aarch64 .
           (cd dist/download && sha256sum vcn-* > SHA256SUMS)
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
-      - uses: actions/deploy-pages@v4
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Wait for the uploaded Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq '.artifacts[] | select(.name == "github-pages" and (.expired | not)) | .id' | grep -q -E '^[0-9]+$'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The uploaded Pages artifact is not visible" >&2
+          exit 1
+      - uses: actions/deploy-pages@v5
         id: deploy
