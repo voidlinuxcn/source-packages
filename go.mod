@@ -1,3 +1,3 @@
-module github.com/voidlinuxcn/aur
+module github.com/voidlinuxcn/source-packages
 
 go 1.24

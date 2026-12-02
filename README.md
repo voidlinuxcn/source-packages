@@ -5,9 +5,11 @@
 - [Linux QQ 配方](https://github.com/voidlinuxcn/pkg-linuxqq)
 - [Google Chrome 官方配方](https://github.com/void-linux/void-packages/tree/master/srcpkgs/google-chrome)
 
+目录也索引 Void 官方源码树中声明 `restricted=yes` 的配方，例如 Chrome、Discord 和 Spotify。官方配方直接在索引指定的官方提交上构建。
+
 ## vcn
 
-从 [目录站](https://voidlinuxcn.github.io/aur/#vcn) 下载对应架构的独立 Go 程序，可安装到 `~/.local/bin/vcn`。本地构建需要 Void Linux、`git`、`bash`、可用的 XBPS 命令和官方 `xbps-src` 所要求的命名空间支持。第一次使用会检出并初始化缓存中的官方构建树。
+从 [目录站](https://voidlinuxcn.github.io/source-packages/#vcn) 下载对应架构的独立 Go 程序，可安装到 `~/.local/bin/vcn`。本地构建需要 Void Linux、`git`、`bash`、可用的 XBPS 命令和官方 `xbps-src` 所要求的命名空间支持。第一次使用会检出并初始化缓存中的官方构建树。
 
 ```sh
 vcn query -Rs qq

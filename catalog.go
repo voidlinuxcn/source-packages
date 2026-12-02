@@ -12,9 +12,9 @@ import (
 )
 
 const upstream = "https://github.com/void-linux/void-packages.git"
-const catalogURL = "https://voidlinuxcn.github.io/aur/api/v1/packages.json"
+const catalogURL = "https://voidlinuxcn.github.io/source-packages/api/v1/packages.json"
 
-var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9+._-]*$`)
+var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 var validSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var validVersion = regexp.MustCompile(`^[0-9][a-zA-Z0-9.+-]*_[0-9]+$`)
 
@@ -26,6 +26,7 @@ type recipe struct {
 	Provider    string   `json:"provider"`
 	Git         string   `json:"git"`
 	Commit      string   `json:"commit"`
+	Repository  string   `json:"repository"`
 	Arch        []string `json:"arch"`
 }
 
@@ -58,6 +59,9 @@ func decodeCatalog(data []byte) (catalog, error) {
 		}
 		if (p.Provider != "official" && p.Provider != "community") || p.Git != expected {
 			return c, fmt.Errorf("unexpected provider or Git URL for %s", p.Name)
+		}
+		if p.Repository != "" && !validName.MatchString(p.Repository) {
+			return c, fmt.Errorf("invalid XBPS repository for %s", p.Name)
 		}
 		names[p.Name] = true
 	}

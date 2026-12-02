@@ -9,7 +9,8 @@ cp -a site/. "$output/"
 touch "$output/.nojekyll"
 
 upstream=https://github.com/void-linux/void-packages.git
-upstream_sha=$(git ls-remote "$upstream" refs/heads/master | cut -f1)
+git clone --quiet --depth=1 --branch master "$upstream" "$tmp/upstream"
+upstream_sha=$(git -C "$tmp/upstream" rev-parse HEAD)
 [[ $upstream_sha =~ ^[0-9a-f]{40}$ ]]
 
 field() {
@@ -32,8 +33,9 @@ record() {
         --arg description "$(field short_desc "$template")" \
         --arg arch "$(field archs "$template")" \
         --arg homepage "$(field homepage "$template")" \
+        --arg repository "$(field repository "$template")" \
         '{name:$name, pkgbase:$name, provider:$provider, git:$git, commit:$commit,
-          version:$version, description:$description, homepage:$homepage,
+          version:$version, description:$description, homepage:$homepage, repository:$repository,
           arch:($arch | split(" ") | map(select(length > 0)))}'
 }
 
@@ -45,10 +47,14 @@ while IFS= read -r name; do
     record "$name" community "$url" "$sha" "$tmp/$name/srcpkgs/$name/template" >"$tmp/$name.json"
 done < repositories.txt
 
-# Expose the official restricted recipe without importing its source.
-curl --fail --silent --show-error --location --retry 2 \
-    "https://raw.githubusercontent.com/void-linux/void-packages/$upstream_sha/srcpkgs/google-chrome/template" \
-    > "$tmp/chrome.template"
-record google-chrome official "$upstream" "$upstream_sha" "$tmp/chrome.template" >"$tmp/google-chrome.json"
-jq -s --arg commit "$upstream_sha" '{schema:1, upstream:$commit, packages:sort_by(.name)}' "$tmp/"*.json \
-    > "$output/api/v1/packages.json"
+# Read declarations from the pinned official tree without executing templates.
+for template in "$tmp"/upstream/srcpkgs/*/template; do
+    dir=${template%/template}
+    [[ ! -L $dir ]] || continue
+    grep -Eq '^[[:space:]]*restricted=("yes"|yes)([[:space:]]|$)' "$template" || continue
+    name=${dir##*/}
+    [[ ! -e "$tmp/$name.json" ]] || continue
+    record "$name" official "$upstream" "$upstream_sha" "$template" >"$tmp/$name.json"
+done
+
+jq -s --arg commit "$upstream_sha" '{schema:1, upstream:$commit, packages:sort_by(.name)}' "$tmp/"*.json     > "$output/api/v1/packages.json"

@@ -34,3 +34,15 @@ func TestCatalogPinsCommunityRecipe(t *testing.T) {
 		t.Fatal("accepted an unregistered Git origin")
 	}
 }
+
+func TestOfficialArchitecturePatterns(t *testing.T) {
+	if !supportsArch([]string{"i686", "x86_64", "armv[67]l", "aarch64"}, "armv7l") {
+		t.Fatal("did not recognize an official architecture pattern")
+	}
+	if supportsArch([]string{"~*-musl", "*"}, "aarch64-musl") {
+		t.Fatal("negated patterns must take precedence")
+	}
+	if !supportsArch([]string{"~*-musl"}, "aarch64") {
+		t.Fatal("a non-matching negation should allow the architecture")
+	}
+}

@@ -60,6 +60,17 @@ func checkout(dir, url, commit string) error {
 	return invoke(dir, "git", "checkout", "--quiet", "--detach", commit)
 }
 
+// Match XBPS archs in declaration order, including negated shell patterns.
+func supportsArch(patterns []string, arch string) bool {
+	for _, pattern := range patterns {
+		allowed := !strings.HasPrefix(pattern, "~")
+		if matched, _ := filepath.Match(strings.TrimPrefix(pattern, "~"), arch); matched {
+			return allowed
+		}
+	}
+	return len(patterns) == 0 || strings.HasPrefix(patterns[len(patterns)-1], "~")
+}
+
 func (a app) build(index catalog, p recipe, install bool) error {
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("run vcn as a regular user; only XBPS installation uses sudo")
@@ -68,7 +79,7 @@ func (a app) build(index catalog, p recipe, install bool) error {
 	if err != nil {
 		return fmt.Errorf("cannot detect the Void XBPS architecture: %w", err)
 	}
-	if len(p.Arch) != 0 && !slices.Contains(p.Arch, arch) {
+	if !supportsArch(p.Arch, arch) {
 		return fmt.Errorf("%s does not support %s", p.Name, arch)
 	}
 	if err := os.MkdirAll(a.cache, 0700); err != nil {
@@ -132,7 +143,7 @@ func (a app) build(index catalog, p recipe, install bool) error {
 
 	pkgver := p.Name + "-" + p.Version
 	root := filepath.Join(tree, "hostdir", "binpkgs")
-	for _, repo := range []string{root, filepath.Join(root, "nonfree")} {
+	for _, repo := range []string{filepath.Join(root, p.Repository), root, filepath.Join(root, "nonfree")} {
 		for _, packageArch := range []string{arch, "noarch"} {
 			artifact := filepath.Join(repo, pkgver+"."+packageArch+".xbps")
 			if _, err := os.Stat(artifact); err != nil {
@@ -192,6 +203,11 @@ func (a app) upgrade(index catalog) error {
 		}
 		installed, err := capture("", "xbps-query", "-p", "pkgver", old.Name)
 		if err != nil || installed != old.Name+"-"+old.Version || current.Version == old.Version {
+			continue
+		}
+		var versionOrder *exec.ExitError
+		cmp := command("", "xbps-uhelper", "cmpver", current.Version, old.Version).Run()
+		if !errors.As(cmp, &versionOrder) || versionOrder.ExitCode() != 1 {
 			continue
 		}
 		if err := a.build(index, current, true); err != nil {

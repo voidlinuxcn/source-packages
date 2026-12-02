@@ -22,7 +22,7 @@ function card(pkg) {
   article.id = pkg.name;
   const label = pkg.provider === "official" ? "Void 官方 · 本地构建" : "社区 · 本地构建";
   article.append(element("h2", pkg.name), element("p", pkg.description));
-  const metadata = element("p", [pkg.version, pkg.arch.join(" / "), label].join(" · "));
+  const metadata = element("p", [pkg.version, pkg.arch.join(" / ") || "默认架构规则", label].join(" · "));
   metadata.className = "meta";
   article.append(metadata);
   const browse = pkg.git.replace(/\.git$/, "");
@@ -42,10 +42,11 @@ function card(pkg) {
     commands.push("git clone " + pkg.git, "git -C " + directory + " checkout " + pkg.commit,
       "cp -a " + directory + "/srcpkgs/" + pkg.pkgbase + " void-packages/srcpkgs/");
   }
+  const binpkgs = pkg.repository ? "hostdir/binpkgs/" + pkg.repository : "hostdir/binpkgs";
   commands.push("cd void-packages",
     "printf '%s\\n' XBPS_ALLOW_RESTRICTED=yes >> etc/conf",
     "./xbps-src pkg " + pkg.pkgbase,
-    'sudo xbps-install -R "$PWD/hostdir/binpkgs/nonfree" ' + pkg.name);
+    'sudo xbps-install -R "$PWD/' + binpkgs + '" ' + pkg.name);
   const pre = element("pre", "");
   pre.append(element("code", commands.join("\n")));
   details.append(pre);
