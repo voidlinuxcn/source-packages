@@ -13,7 +13,7 @@
 
 vcn 可执行文件对同一 CPU 架构的 glibc 和 musl 通用。搜索、查看和构建时读取 `xbps-uhelper arch`，按 Void 的 `archs` 模式（包括 `*-musl` 和排除项）检查配方。当前 Linux QQ 和官方 Google Chrome 配方只支持 glibc 的 x86_64 与 aarch64。
 
-搜索结果统一使用 XBPS 的 `[*]` 和 `[-]` 标记，分别表示该版本已安装或未安装。配方行在描述末尾附上源码来源和架构兼容性。
+搜索结果按 `[-] 仓库/包名-版本 描述` 排列。`[*]` 表示该版本已安装，`[-]` 表示未安装。`community` 来自社区配方，`restricted` 来自 Void 官方受限配方。配方行末尾显示架构兼容性。仓库名在交互式终端中按颜色区分。`NO_COLOR=1`、`TERM=dumb` 或重定向输出时使用纯文本。
 
 ```sh
 vcn query -Rs qq

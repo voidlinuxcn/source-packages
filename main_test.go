@@ -52,3 +52,18 @@ func TestOfficialArchitecturePatterns(t *testing.T) {
 		t.Fatal("a non-matching negation should allow the architecture")
 	}
 }
+
+func TestRepositoryNames(t *testing.T) {
+	for location, want := range map[string]string{
+		"https://repo-default.voidlinux.org/current/aarch64":                                        "main",
+		"https://repo-default.voidlinux.org/current/multilib/nonfree":                               "multilib-nonfree",
+		"https://gitlab.com/api/v4/projects/89690577/packages/generic/repo-xbps/1":                  "zhiyu",
+		"https://gitlab.com/api/v4/projects/voidlinuxcn%2Frepository/packages/generic/xbps/current": "voidlinuxcn",
+		"https://gitlab.com/api/v4/projects/example%2Fpkgs/packages/generic/xbps/current":           "gitlab-example-pkgs",
+		"/var/cache/local-packages": "local-packages",
+	} {
+		if got := repositoryName(location); got != want {
+			t.Errorf("repositoryName(%q) = %q, want %q", location, got, want)
+		}
+	}
+}
