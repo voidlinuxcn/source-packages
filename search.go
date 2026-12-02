@@ -17,6 +17,9 @@ type searchResult struct {
 	repository  string
 	pkgver      string
 	description string
+	location    string
+	recipe      *recipe
+	unavailable string
 }
 
 func binarySearch(term string) []searchResult {
@@ -27,7 +30,8 @@ func binarySearch(term string) []searchResult {
 		if n, err := strconv.Atoi(count); err != nil || n <= 0 {
 			continue
 		}
-		location, _, _ := strings.Cut(rest, " (")
+		location, _, _ := strings.Cut(rest, " (RSA ")
+		location = strings.TrimSuffix(location, " (Staged)")
 		repository := repositoryName(location)
 		// XBPS does not print the origin of a search result. Query each configured
 		// index on its own to preserve matches from different repositories.
@@ -38,14 +42,17 @@ func binarySearch(term string) []searchResult {
 			status, rest, _ := strings.Cut(line, " ")
 			pkgver, description, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if (status == "[*]" || status == "[-]") && pkgver != "" {
-				results = append(results, searchResult{status, repository, pkgver, strings.TrimSpace(description)})
+				results = append(results, searchResult{
+					status: status, repository: repository, pkgver: pkgver,
+					description: strings.TrimSpace(description), location: location,
+				})
 			}
 		}
 	}
 	return results
 }
 
-func search(index catalog, term string) {
+func search(index catalog, term string) []searchResult {
 	results := binarySearch(term)
 	term = strings.ToLower(term)
 	var recipes []recipe
@@ -73,17 +80,30 @@ func search(index catalog, term string) {
 			if p.Provider == "official" {
 				repository = "restricted"
 			}
-			description := p.Description + " [" + compatibility(p, arch) + "]"
-			results = append(results, searchResult{status, repository, pkgver, description})
+			match := compatibility(p, arch)
+			result := searchResult{
+				status: status, repository: repository, pkgver: pkgver,
+				description: p.Description + " [" + match + "]", recipe: &p,
+			}
+			if arch == "" || !supportsArch(p.Arch, arch) {
+				result.unavailable = match
+			}
+			results = append(results, result)
 		}
 	}
+	return results
+}
 
+func printSearch(results []searchResult, numbered bool) {
 	width := 0
 	for _, result := range results {
 		width = max(width, len(result.repository)+1+len(result.pkgver))
 	}
 	colored := searchColors()
-	for _, result := range results {
+	for i, result := range results {
+		if numbered {
+			fmt.Printf("%*d  ", len(strconv.Itoa(len(results))), i+1)
+		}
 		repository := result.repository
 		if colored {
 			repository = fmt.Sprintf("\x1b[%dm%s\x1b[0m", repositoryColor(repository), repository)
@@ -158,15 +178,8 @@ func searchColors() bool {
 }
 
 func repositoryColor(repository string) int {
-	colors := map[string]int{
-		"main": 36, "nonfree": 33, "multilib": 32, "multilib-nonfree": 93, "debug": 94,
-		"voidlinuxcn": 96, "zhiyu": 95, "restricted": 35, "community": 92,
-	}
-	if color, ok := colors[repository]; ok {
-		return color
-	}
-	fallback := [...]int{31, 37, 91, 97}
+	palette := [...]int{31, 32, 33, 34, 35, 36, 37, 91, 92, 93, 94, 95, 96}
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(repository))
-	return fallback[hash.Sum32()%uint32(len(fallback))]
+	return palette[hash.Sum32()%uint32(len(palette))]
 }

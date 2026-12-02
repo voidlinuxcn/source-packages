@@ -13,9 +13,10 @@
 
 vcn 可执行文件对同一 CPU 架构的 glibc 和 musl 通用。搜索、查看和构建时读取 `xbps-uhelper arch`，按 Void 的 `archs` 模式（包括 `*-musl` 和排除项）检查配方。当前 Linux QQ 和官方 Google Chrome 配方只支持 glibc 的 x86_64 与 aarch64。
 
-搜索结果按 `[-] 仓库/包名-版本 描述` 排列。`[*]` 表示该版本已安装，`[-]` 表示未安装。`community` 来自社区配方，`restricted` 来自 Void 官方受限配方。配方行末尾显示架构兼容性。仓库名在交互式终端中按颜色区分。`NO_COLOR=1`、`TERM=dumb` 或重定向输出时使用纯文本。
+搜索结果按 `[-] 仓库/包名-版本 描述` 排列。`[*]` 表示该版本已安装，`[-]` 表示未安装。`community` 来自社区配方，`restricted` 来自 Void 官方受限配方。配方行末尾显示架构兼容性。颜色由仓库名自动决定，同一仓库在不同搜索里颜色一致。`NO_COLOR=1`、`TERM=dumb` 或重定向输出时使用纯文本。
 
 ```sh
+vcn qq
 vcn query -Rs qq
 vcn query -R linuxqq
 vcn build linuxqq
@@ -23,6 +24,8 @@ vcn install linuxqq
 vcn install --source google-chrome
 vcn install -Su
 ```
+
+`vcn qq` 列出编号，可用空格、逗号和范围多选，例如 `1 3-5`。直接回车取消。二进制包使用所选仓库和版本，源码包仍需确认配方后才构建。
 
 `vcn install` 优先使用 XBPS 已配置的仓库。源码构建前会显示配方、文件清单和固定 Git 提交。构建使用普通用户，安装由 `sudo xbps-install` 执行。`vcn install -Su` 先更新系统的 XBPS 软件包，然后更新由 vcn 安装并记录的源码包。配方更新应递增 version 或 revision。
 

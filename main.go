@@ -6,7 +6,8 @@ import (
 	"strings"
 )
 
-const help = `vcn query -Rs TERM         Search XBPS and local-build recipes
+const help = `vcn TERM                   Search and select packages to install
+vcn query -Rs TERM         Search XBPS and local-build recipes
 vcn query -R NAME          Show a package
 vcn install [-S] NAME      Install a package
 vcn install --source NAME  Build and install the catalog recipe
@@ -25,6 +26,14 @@ type request struct {
 
 func parse(args []string) (request, error) {
 	req := request{command: args[0]}
+	switch req.command {
+	case "query", "install", "build", "sync":
+	default:
+		if len(args) == 1 && args[0] != "" && !strings.HasPrefix(args[0], "-") {
+			return request{command: "select", name: args[0]}, nil
+		}
+		return req, fmt.Errorf("expected a single search term or a command")
+	}
 	for _, arg := range args[1:] {
 		if arg == "--source" && req.command == "install" {
 			req.source = true
@@ -67,8 +76,6 @@ func parse(args []string) (request, error) {
 		if req.name != "" {
 			return req, fmt.Errorf("sync takes no arguments")
 		}
-	default:
-		return req, fmt.Errorf("unknown command %q", req.command)
 	}
 	if !req.search && req.name != "" && !validName.MatchString(req.name) {
 		return req, fmt.Errorf("invalid package name %q", req.name)
@@ -131,7 +138,9 @@ func run(args []string) error {
 	case req.command == "sync":
 		fmt.Printf("Catalog refreshed (%d recipes).\n", len(index.Packages))
 	case req.command == "query" && req.search:
-		search(index, req.name)
+		printSearch(search(index, req.name), false)
+	case req.command == "select":
+		return app.selectPackages(index, req.name)
 	case req.upgrade:
 		return app.upgrade(index)
 	default:

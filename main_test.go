@@ -17,6 +17,9 @@ func TestXBPSStyleArguments(t *testing.T) {
 			t.Errorf("accepted invalid command %q", args)
 		}
 	}
+	if got, err := parse([]string{"linuxqq"}); err != nil || got.command != "select" || got.name != "linuxqq" {
+		t.Fatalf("bare search: %+v, %v", got, err)
+	}
 }
 
 func TestCatalogPinsCommunityRecipe(t *testing.T) {
@@ -65,5 +68,27 @@ func TestRepositoryNames(t *testing.T) {
 		if got := repositoryName(location); got != want {
 			t.Errorf("repositoryName(%q) = %q, want %q", location, got, want)
 		}
+	}
+}
+
+func TestSelectResults(t *testing.T) {
+	results := []searchResult{
+		{pkgver: "foo-tools-1.0_1", repository: "main"},
+		{pkgver: "foo-2.0_1", repository: "main"},
+		{pkgver: "bar-3.0_1", repository: "community"},
+		{pkgver: "foo-2.0_1", repository: "custom"},
+		{pkgver: "baz-4.0_1", repository: "restricted", unavailable: "not supported on aarch64-musl"},
+	}
+	got, err := selectResults("3,1-2 3", results)
+	if err != nil || len(got) != 3 || got[0] != results[2] || got[1] != results[0] || got[2] != results[1] {
+		t.Fatalf("multi-selection: %+v, %v", got, err)
+	}
+	for _, text := range []string{"2 4", "2,5", "0", "6", "3-1", "abc"} {
+		if got, err := selectResults(text, results); err == nil || len(got) != 0 {
+			t.Errorf("expected %q to fail without selecting packages, got %+v, %v", text, got, err)
+		}
+	}
+	if got, err := selectResults("  ", results); err != nil || len(got) != 0 {
+		t.Fatalf("cancel: %+v, %v", got, err)
 	}
 }
