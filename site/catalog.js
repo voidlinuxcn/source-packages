@@ -18,7 +18,6 @@ function link(text, href) {
 }
 
 function archLabel(arch) {
-  if (/^[^*?~\[\]\s]+-musl$/.test(arch)) return arch;
   if (/^(x86_64|i686|aarch64|armv[567]l|ppc64|ppc64le|ppc|riscv64)$/.test(arch)) return arch + " (glibc)";
   return arch;
 }

@@ -11,7 +11,7 @@
 
 从 [目录站](https://voidlinuxcn.github.io/source-packages/#vcn) 下载对应架构的独立 Go 程序，可安装到 `~/.local/bin/vcn`。本地构建需要 Void Linux、`git`、`bash`、可用的 XBPS 命令和官方 `xbps-src` 所要求的命名空间支持。第一次使用会检出并初始化缓存中的官方构建树。
 
-vcn 可执行文件对同一 CPU 架构的 glibc 和 musl 通用。构建前读取 `xbps-uhelper arch`，按 Void 的 `archs` 模式（包括 `*-musl` 和排除项）检查配方。当前 Linux QQ 和官方 Google Chrome 配方只支持 glibc 的 x86_64 与 aarch64。
+vcn 可执行文件对同一 CPU 架构的 glibc 和 musl 通用。搜索、查看和构建时读取 `xbps-uhelper arch`，按 Void 的 `archs` 模式（包括 `*-musl` 和排除项）检查配方。当前 Linux QQ 和官方 Google Chrome 配方只支持 glibc 的 x86_64 与 aarch64。
 
 ```sh
 vcn query -Rs qq

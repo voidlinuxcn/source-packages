@@ -135,10 +135,11 @@ func run(args []string) error {
 			// XBPS returns nonzero if the search has no matches.
 			_ = invoke("", "xbps-query", "-Rs", req.name)
 		}
+		arch, _ := capture("", "xbps-uhelper", "arch")
 		term := strings.ToLower(req.name)
 		for _, p := range index.Packages {
 			if strings.Contains(strings.ToLower(p.Name+" "+p.Description), term) {
-				fmt.Printf("[local/%s] %s-%s %s\n", p.Provider, p.Name, p.Version, p.Description)
+				fmt.Printf("[local/%s] %s-%s %s [%s]\n", p.Provider, p.Name, p.Version, p.Description, compatibility(p, arch))
 			}
 		}
 	case req.upgrade:
@@ -149,11 +150,22 @@ func run(args []string) error {
 			return fmt.Errorf("no catalog recipe for %s", req.name)
 		}
 		if req.command == "query" {
-			fmt.Printf("Name: %s\nVersion: %s\nDescription: %s\nArchitecture: %s\nProvider: %s\nGit: %s\nCommit: %s\n",
-				p.Name, p.Version, p.Description, strings.Join(p.Arch, " "), p.Provider, p.Git, p.Commit)
+			arch, _ := capture("", "xbps-uhelper", "arch")
+			fmt.Printf("Name: %s\nVersion: %s\nDescription: %s\nArchitecture: %s\nCompatibility: %s\nProvider: %s\nGit: %s\nCommit: %s\n",
+				p.Name, p.Version, p.Description, strings.Join(p.Arch, " "), compatibility(p, arch), p.Provider, p.Git, p.Commit)
 			return nil
 		}
 		return app.build(index, p, req.command == "install")
 	}
 	return nil
+}
+
+func compatibility(p recipe, arch string) string {
+	if arch == "" {
+		return "local XBPS architecture unknown"
+	}
+	if supportsArch(p.Arch, arch) {
+		return "architecture matches " + arch
+	}
+	return "not supported on " + arch
 }
