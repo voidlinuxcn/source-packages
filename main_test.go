@@ -36,6 +36,12 @@ func TestCatalogPinsCommunityRecipe(t *testing.T) {
 }
 
 func TestOfficialArchitecturePatterns(t *testing.T) {
+	glibcOnly := []string{"x86_64", "aarch64"}
+	for _, arch := range []string{"x86_64-musl", "aarch64-musl"} {
+		if supportsArch(glibcOnly, arch) {
+			t.Fatalf("glibc-only recipe accepted %s", arch)
+		}
+	}
 	if !supportsArch([]string{"i686", "x86_64", "armv[67]l", "aarch64"}, "armv7l") {
 		t.Fatal("did not recognize an official architecture pattern")
 	}

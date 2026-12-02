@@ -17,12 +17,18 @@ function link(text, href) {
   return anchor;
 }
 
+function archLabel(arch) {
+  if (/^[^*?~\[\]\s]+-musl$/.test(arch)) return arch;
+  if (/^(x86_64|i686|aarch64|armv[567]l|ppc64|ppc64le|ppc|riscv64)$/.test(arch)) return arch + " (glibc)";
+  return arch;
+}
+
 function card(pkg) {
   const article = element("article", "");
   article.id = pkg.name;
   const label = pkg.provider === "official" ? "Void 官方 · 本地构建" : "社区 · 本地构建";
   article.append(element("h2", pkg.name), element("p", pkg.description));
-  const metadata = element("p", [pkg.version, pkg.arch.join(" / ") || "默认架构规则", label].join(" · "));
+  const metadata = element("p", [pkg.version, pkg.arch.map(archLabel).join(" / ") || "默认架构规则", label].join(" · "));
   metadata.className = "meta";
   article.append(metadata);
   const browse = pkg.git.replace(/\.git$/, "");
