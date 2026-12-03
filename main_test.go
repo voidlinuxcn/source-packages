@@ -57,17 +57,36 @@ func TestOfficialArchitecturePatterns(t *testing.T) {
 }
 
 func TestRepositoryNames(t *testing.T) {
-	for location, want := range map[string]string{
-		"https://repo-default.voidlinux.org/current/aarch64":                                        "main",
-		"https://repo-default.voidlinux.org/current/multilib/nonfree":                               "multilib-nonfree",
-		"https://gitlab.com/api/v4/projects/89690577/packages/generic/repo-xbps/1":                  "zhiyu",
-		"https://gitlab.com/api/v4/projects/voidlinuxcn%2Frepository/packages/generic/xbps/current": "voidlinuxcn",
-		"https://gitlab.com/api/v4/projects/example%2Fpkgs/packages/generic/xbps/current":           "gitlab-example-pkgs",
-		"/var/cache/local-packages": "local-packages",
+	for _, test := range []struct{ location, file, signer, want string }{
+		{"https://mirror.example/current/aarch64", "/usr/share/xbps.d/00-repository-main.conf", "Void Linux", "main"},
+		{"https://forge.example/api/v4/projects/12345/packages/generic/xbps/1", "/etc/xbps.d/20-my-bsp.conf", "My BSP", "my-bsp"},
+		{"https://forge.example/foo", "/etc/xbps.d/xbps.conf", "Example Linux", "example-linux"},
+		{"https://repo.example/custom/stable", "", "", "repo.example-stable"},
+		{"/var/cache/local-packages", "", "", "local-packages"},
 	} {
-		if got := repositoryName(location); got != want {
-			t.Errorf("repositoryName(%q) = %q, want %q", location, got, want)
+		if got := repositoryName(test.location, test.file, test.signer); got != test.want {
+			t.Errorf("repositoryName(%q, %q, %q) = %q, want %q", test.location, test.file, test.signer, got, test.want)
 		}
+	}
+}
+
+func TestParseRepositories(t *testing.T) {
+	const output = `[DEBUG] /etc/xbps.d/20-platform.conf: added repository https://forge.example/opaque/
+11 https://forge.example/opaque (RSA signed)
+      Signed-by: Platform Maintainer
+ 2 https://mirror.example/stable (RSA signed)
+      Signed-by: Example
+ 3 https://mirror.example/testing (Staged) (RSA signed)
+      Signed-by: Example
+-1 https://mirror.example/offline (RSA maybe-signed)`
+	repos := parseRepositories(output)
+	if len(repos) != 4 || repos[0].name != "platform" || repos[0].count != 11 ||
+		repos[2].location != "https://mirror.example/testing" || repos[3].count != -1 {
+		t.Fatalf("unexpected repositories: %+v", repos)
+	}
+	if repo1, repo2 := repos[1].name, repos[2].name; repo1 == repo2 ||
+		!strings.HasPrefix(repo1, "example-") || !strings.HasPrefix(repo2, "example-") {
+		t.Fatalf("repositories with a shared signer were not distinguished: %+v", repos)
 	}
 }
 

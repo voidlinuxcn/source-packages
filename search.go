@@ -3,9 +3,7 @@ package main
 import (
 	"fmt"
 	"hash/fnv"
-	"net/url"
 	"os"
-	"path"
 	"strconv"
 	"strings"
 	"syscall"
@@ -23,19 +21,17 @@ type searchResult struct {
 }
 
 func binarySearch(term string) []searchResult {
-	repositories, _ := capture("", "xbps-query", "-L")
+	// Verbose output can supply the signer and debug output can supply the
+	// effective config filename, including repositories loaded by includes.
+	output, _ := command("", "xbps-query", "-dvL").CombinedOutput()
 	var results []searchResult
-	for _, line := range strings.Split(repositories, "\n") {
-		count, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
-		if n, err := strconv.Atoi(count); err != nil || n <= 0 {
+	for _, repo := range parseRepositories(string(output)) {
+		if repo.count <= 0 {
 			continue
 		}
-		location, _, _ := strings.Cut(rest, " (RSA ")
-		location = strings.TrimSuffix(location, " (Staged)")
-		repository := repositoryName(location)
 		// XBPS does not print the origin of a search result. Query each configured
 		// index on its own to preserve matches from different repositories.
-		query := command("", "xbps-query", "-i", "--repository", location, "-Rs", "--", term)
+		query := command("", "xbps-query", "-i", "--repository", repo.location, "-Rs", "--", term)
 		query.Stderr = os.Stderr
 		output, _ := query.Output()
 		for _, line := range strings.Split(string(output), "\n") {
@@ -43,8 +39,8 @@ func binarySearch(term string) []searchResult {
 			pkgver, description, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if (status == "[*]" || status == "[-]") && pkgver != "" {
 				results = append(results, searchResult{
-					status: status, repository: repository, pkgver: pkgver,
-					description: strings.TrimSpace(description), location: location,
+					status: status, repository: repo.name, pkgver: pkgver,
+					description: strings.TrimSpace(description), location: repo.location,
 				})
 			}
 		}
@@ -112,62 +108,6 @@ func printSearch(results []searchResult, numbered bool) {
 	}
 }
 
-func repositoryName(location string) string {
-	u, err := url.Parse(location)
-	if err != nil {
-		return "xbps"
-	}
-	parts := strings.Split(strings.Trim(u.EscapedPath(), "/"), "/")
-	host := u.Hostname()
-	if host == "gitlab.com" && len(parts) >= 4 && strings.Join(parts[:3], "/") == "api/v4/projects" {
-		project, _ := url.PathUnescape(parts[3])
-		switch strings.ToLower(project) {
-		case "89690577", "pickaxehit/linux-zhiyu-pkgs":
-			return "zhiyu"
-		case "89736315", "voidlinuxcn/repository":
-			return "voidlinuxcn"
-		}
-		project = strings.ReplaceAll(project, "/", "-")
-		if validName.MatchString(project) {
-			return "gitlab-" + project
-		}
-	}
-	if host == "github.com" && len(parts) >= 2 {
-		switch strings.ToLower(strings.Join(parts[:2], "/")) {
-		case "pickaxehit/linux-zhiyu-pkgs":
-			return "zhiyu"
-		case "voidlinuxcn/repository":
-			return "voidlinuxcn"
-		}
-		if validName.MatchString(parts[1]) {
-			return parts[1]
-		}
-	}
-	for i, part := range parts {
-		if part == "current" {
-			switch tail := strings.Join(parts[i+1:], "/"); tail {
-			case "", "aarch64", "armv6l", "armv7l", "musl":
-				return "main"
-			case "multilib/nonfree":
-				return "multilib-nonfree"
-			case "nonfree", "debug", "multilib":
-				return tail
-			}
-		}
-	}
-	leaf := path.Base(u.Path)
-	if validName.MatchString(leaf) {
-		if host != "" && validName.MatchString(host) {
-			return host + "-" + leaf
-		}
-		return leaf
-	}
-	if validName.MatchString(host) {
-		return host
-	}
-	return "xbps"
-}
-
 func searchColors() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
@@ -179,7 +119,11 @@ func searchColors() bool {
 
 func repositoryColor(repository string) int {
 	palette := [...]int{31, 32, 33, 34, 35, 36, 37, 91, 92, 93, 94, 95, 96}
+	return palette[repositoryHash(repository)%uint32(len(palette))]
+}
+
+func repositoryHash(value string) uint32 {
 	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(repository))
-	return palette[hash.Sum32()%uint32(len(palette))]
+	_, _ = hash.Write([]byte(value))
+	return hash.Sum32()
 }
