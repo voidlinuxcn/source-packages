@@ -70,7 +70,7 @@ printf '[[runners]]\nname = "pages"\nurl = "https://gitlab.com/"\ntoken = "%s"\n
 unset GITLAB_PAGES_RUNNER_TOKEN
 # Use the same runner manager across serial GitHub Actions deployments.
 printf '%s\n' r_vcnpagesgh01 >"$work/.runner_system_id"
-(cd "$work" && exec "$runner" run-single --config "$work/config.toml" --runner pages --wait-timeout 180 --shutdown-timeout 10) &
+(cd "$work" && exec "$runner" run-single --config "$work/config.toml" --runner pages --wait-timeout 180) &
 runner_pid=$!
 
 for ((attempt=1; attempt<=50; attempt++)); do
