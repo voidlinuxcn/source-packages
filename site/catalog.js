@@ -31,9 +31,10 @@ function card(pkg) {
   metadata.className = "meta";
   article.append(metadata);
   const browse = pkg.git.replace(/\.git$/, "");
+  const tree = new URL(pkg.git).hostname === "gitlab.com" ? "/-/tree/" : "/tree/";
   const links = element("div", "");
   links.className = "links";
-  links.append(link("查看配方", browse + "/tree/" + pkg.commit + "/srcpkgs/" + pkg.pkgbase));
+  links.append(link("查看配方", browse + tree + pkg.commit + "/srcpkgs/" + pkg.pkgbase));
   if (pkg.provider === "community") links.append(link("Git 仓库", browse));
   article.append(links);
   const details = element("details", "");

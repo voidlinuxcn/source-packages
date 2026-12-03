@@ -12,7 +12,9 @@ import (
 )
 
 const upstream = "https://github.com/void-linux/void-packages.git"
-const catalogURL = "https://voidlinuxcn.github.io/source-packages/api/v1/packages.json"
+
+var catalogURL = "https://voidlinuxcn.github.io/source-packages/api/v1/packages.json"
+var catalogCache = "packages.json"
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 var validSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -50,14 +52,7 @@ func decodeCatalog(data []byte) (catalog, error) {
 			!validSHA.MatchString(p.Commit) || !validVersion.MatchString(p.Version) || names[p.Name] {
 			return c, fmt.Errorf("invalid catalog entry %q", p.Name)
 		}
-		expected := "https://github.com/voidlinuxcn/pkg-" + p.Pkgbase + ".git"
-		if p.Provider == "official" && p.Commit != c.Upstream {
-			return c, fmt.Errorf("official recipe %s does not match the pinned Void tree", p.Name)
-		}
-		if p.Provider == "official" {
-			expected = upstream
-		}
-		if (p.Provider != "official" && p.Provider != "community") || p.Git != expected {
+		if !validRecipeOrigin(p, c.Upstream) {
 			return c, fmt.Errorf("unexpected provider or Git URL for %s", p.Name)
 		}
 		if p.Repository != "" && !validName.MatchString(p.Repository) {
@@ -66,6 +61,18 @@ func decodeCatalog(data []byte) (catalog, error) {
 		names[p.Name] = true
 	}
 	return c, nil
+}
+
+func validRecipeOrigin(p recipe, upstreamCommit string) bool {
+	switch p.Provider {
+	case "official":
+		return p.Git == upstream && p.Commit == upstreamCommit
+	case "community":
+		repository := "/voidlinuxcn/pkg-" + p.Pkgbase + ".git"
+		return p.Git == "https://github.com"+repository || p.Git == "https://gitlab.com"+repository
+	default:
+		return false
+	}
 }
 
 func (c catalog) find(name string) (recipe, bool) {
@@ -106,7 +113,7 @@ func (a app) index(refresh bool) (catalog, error) {
 	if err := os.MkdirAll(a.cache, 0700); err != nil {
 		return catalog{}, err
 	}
-	path := filepath.Join(a.cache, "packages.json")
+	path := filepath.Join(a.cache, catalogCache)
 	if !refresh {
 		if data, err := os.ReadFile(path); err == nil {
 			return decodeCatalog(data)

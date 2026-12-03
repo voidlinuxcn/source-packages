@@ -31,6 +31,11 @@ func TestCatalogPinsCommunityRecipe(t *testing.T) {
 	if _, err := decodeCatalog(data); err != nil {
 		t.Fatal(err)
 	}
+	index.Packages[0].Git = "https://gitlab.com/voidlinuxcn/pkg-linuxqq.git"
+	data, _ = json.Marshal(index)
+	if _, err := decodeCatalog(data); err != nil {
+		t.Fatalf("GitLab recipe mirror: %v", err)
+	}
 	index.Packages[0].Git = "https://example.com/pkg-linuxqq.git"
 	data, _ = json.Marshal(index)
 	if _, err := decodeCatalog(data); err == nil {

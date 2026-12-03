@@ -1,0 +1,22 @@
+spec:
+  inputs:
+    deployment:
+      regex: '^[a-f0-9]{40}-[0-9]+-[0-9]+$'
+      default: '0000000000000000000000000000000000000000-0-0'
+---
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "trigger" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+publish-pages:
+  tags: [github-pages-mirror]
+  stage: deploy
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - test "$(cat "$VCN_PAGES_DIST/deployment.txt")" = '$[[ inputs.deployment ]]'
+    - mkdir -p public
+    - cp -a "$VCN_PAGES_DIST/." public/
+    - test -s public/index.html
+    - (cd public/download && sha256sum -c SHA256SUMS)
+  pages: true

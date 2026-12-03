@@ -36,3 +36,9 @@ vcn install -Su
 每个仓库保留 `srcpkgs/<pkgbase>/template` 和完整的配方文件。在 `repositories.txt` 加入包名。CI 从经过审核的配方分支生成索引，记录版本、架构、仓库地址和提交号，并定时刷新。索引生成只读取模板元数据。第一版收录单输出、依赖可从 Void 软件源取得的配方。
 
 本机可运行 `./generate-index` 生成 `dist/`。用 `VCN_INDEX_FILE` 指向生成的 JSON 可在部署之前测试 helper。
+
+## GitLab 镜像
+
+[GitLab Pages](https://voidlinuxcn.gitlab.io/source-packages/) 提供同一份网页和索引，从该站下载的 vcn 默认读取 GitLab 索引。列入 `repositories.txt` 的社区配方在 GitLab 下使用同名的 `pkg-*` 项目，索引保留原提交号。新增配方时，先在 GitLab 创建同名公开项目并启用镜像部署密钥的写权限。Void 官方配方继续指向上游仓库。
+
+GitHub Actions 在每次索引部署时同步配方并生成静态文件。GitLab Pages 项目的 CI 配置见 `gitlab/pages.gitlab-ci.yml`。它只接收项目专用 Runner 上的上传任务，该 Runner 在同一个 GitHub Actions 作业内运行。
