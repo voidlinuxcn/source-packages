@@ -22,7 +22,10 @@ func parseRepositories(output string) []binaryRepository {
 		line = strings.TrimSpace(line)
 		if debug, ok := strings.CutPrefix(line, "[DEBUG] "); ok {
 			if file, location, ok := strings.Cut(debug, ": added repository "); ok {
-				configs[strings.TrimRight(location, "/")] = file
+				location = strings.TrimRight(location, "/")
+				if _, exists := configs[location]; !exists {
+					configs[location] = file
+				}
 			}
 			continue
 		}

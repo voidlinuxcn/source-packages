@@ -9,27 +9,30 @@
 
 ## vcn
 
-从 [目录站](https://voidlinuxcn.github.io/source-packages/#vcn) 下载对应架构的独立 Go 程序，可安装到 `~/.local/bin/vcn`。本地构建需要 Void Linux、`git`、`bash`、可用的 XBPS 命令和官方 `xbps-src` 所要求的命名空间支持。第一次使用会检出并初始化缓存中的官方构建树。
+配置 Void Linux CN 二进制源后，用 `sudo xbps-install -S vcn` 安装和更新。也可以从 [目录站](https://voidlinuxcn.github.io/source-packages/#vcn) 下载对应架构的独立 Go 程序，放在 `~/.local/bin/vcn`。本地构建需要 Void Linux 和官方 `xbps-src` 所要求的命名空间支持。第一次构建会初始化缓存中的官方构建树。
 
-vcn 可执行文件对同一 CPU 架构的 glibc 和 musl 通用。搜索、查看和构建时读取 `xbps-uhelper arch`，按 Void 的 `archs` 模式（包括 `*-musl` 和排除项）检查配方。当前 Linux QQ 和官方 Google Chrome 配方只支持 glibc 的 x86_64 与 aarch64。
+`vcn qq` 混搜 XBPS 二进制仓库和源码目录，并提供编号选择。`vcn search qq` 为只读混搜。搜索结果里 `[*]` 表示该版本已安装，`[-]` 表示未安装。`community` 和 `restricted` 分别是社区配方和 Void 官方受限配方。源码配方后面的 `!` 表示本机架构不在配方声明的范围内。用户仍可选择该配方，确认后用 `xbps-src -b` 尝试本地构建。二进制搜索使用 XBPS 为当前架构加载的索引。
 
-搜索结果按 `[-] 仓库/包名-版本 描述` 排列。`[*]` 表示该版本已安装，`[-]` 表示未安装。`community` 来自社区配方，`restricted` 来自 Void 官方受限配方。配方行末尾显示架构兼容性。颜色由仓库名自动决定，同一仓库在不同搜索里颜色一致。`NO_COLOR=1`、`TERM=dumb` 或重定向输出时使用纯文本。
-
-二进制仓库以 XBPS 实际加载的地址为准。显示名称优先取对应的配置文件名，例如 `20-my-repo.conf` 显示为 `my-repo`。没有可用文件名时使用签名者，最后用地址生成短名。重名附加由地址计算的后缀。安装时把实际地址传给 XBPS。
+二进制仓库名优先取 XBPS 实际加载的配置文件名，例如 `20-voidlinuxcn.conf` 显示为 `voidlinuxcn`。通用文件名或缺少配置名称时，用签名者或仓库地址。重名后缀由地址生成，仓库色由名称稳定计算。`NO_COLOR=1`、`TERM=dumb` 或重定向时使用纯文本。
 
 ```sh
 vcn qq
-vcn query -Rs qq
-vcn query -R linuxqq
+vcn search qq
+vcn query -s qq          # 已安装，XBPS 原生查询
+vcn query -Rs qq         # 二进制仓库，XBPS 原生查询
+vcn show linuxqq        # 包或配方详情
 vcn build linuxqq
 vcn install linuxqq
+vcn install -n gcc make
 vcn install --source google-chrome
+vcn install --repository URL niri
 vcn install -Su
+vcn remove NAME
 ```
 
-`vcn qq` 列出编号，可用空格、逗号和范围多选，例如 `1 3-5`。直接回车取消。二进制包使用所选仓库和版本，源码包仍需确认配方后才构建。
+交互搜索支持空格、逗号和范围多选，例如 `1 3-5`，直接回车取消。显式安装包名时，对同名二进制候选按 XBPS 版本规则选新版并提示版本差异。最高版本并列时，交互终端可以选择仓库，非交互按 XBPS 配置顺序使用第一个。指定 `-R` 或 `--repository` 时使用 XBPS 原生仓库选择。整机更新先交给 XBPS，再处理由 vcn 安装并记录的源码包。
 
-`vcn install` 优先使用 XBPS 已配置的仓库。源码构建前会显示配方、文件清单和固定 Git 提交。构建使用普通用户，安装由 `sudo xbps-install` 执行。`vcn install -Su` 先更新系统的 XBPS 软件包，然后更新由 vcn 安装并记录的源码包。配方更新应递增 version 或 revision。
+源码构建前会显示配方、文件清单和固定 Git 提交。构建使用普通用户，安装由 XBPS 执行。`-n` 或 `--dry-run` 只显示计划。`vcn sync` 刷新源码目录，`vcn install -S` 同步 XBPS 仓库。源码目录刷新失败时，混搜仍能显示 XBPS 结果。
 
 ## 收录配方
 

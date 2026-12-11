@@ -12,10 +12,25 @@ func TestXBPSStyleArguments(t *testing.T) {
 			t.Errorf("%q: %v", args, err)
 		}
 	}
-	for _, args := range [][]string{{"build", "../../foo"}, {"install", "-Su", "linuxqq"}, {"query", "-Z", "QQ"}} {
+	for _, args := range [][]string{{"build", "../../foo"}, {"install", "--source", "-Su", "linuxqq"}, {"install", "-Z", "qq"}} {
 		if _, err := parse(args); err == nil {
 			t.Errorf("accepted invalid command %q", args)
 		}
+	}
+	req, err := parseInstall([]string{"-Sny", "--repository=/tmp/repo", "foo", "bar>=2.0_1"})
+	if err != nil || strings.Join(req.nativeArgs(), " ") != "-n -y -M --repository /tmp/repo -- foo bar>=2.0_1" {
+		t.Fatalf("native install args: %v, %v", req.nativeArgs(), err)
+	}
+	req, err = parseInstall([]string{"-SR/tmp/repo", "foo"})
+	if err != nil || strings.Join(req.nativeArgs(), " ") != "-S --repository /tmp/repo -- foo" {
+		t.Fatalf("attached repository: %v, %v", req.nativeArgs(), err)
+	}
+	req, err = parseInstall([]string{"-Mnr", "/tmp/root", "foo"})
+	if err != nil || !req.dryRun || strings.Join(req.native, " ") != "-Mnr /tmp/root foo" {
+		t.Fatalf("native-only transaction: %+v, %v", req, err)
+	}
+	if got, err := parse([]string{"query", "-R", "-p", "pkgver", "qq"}); err != nil || strings.Join(got.args, " ") != "-R -p pkgver qq" {
+		t.Fatalf("native query args: %v, %v", got.args, err)
 	}
 	if got, err := parse([]string{"linuxqq"}); err != nil || got.command != "select" || got.name != "linuxqq" {
 		t.Fatalf("bare search: %+v, %v", got, err)
@@ -101,18 +116,32 @@ func TestSelectResults(t *testing.T) {
 		{pkgver: "foo-2.0_1", repository: "main"},
 		{pkgver: "bar-3.0_1", repository: "community"},
 		{pkgver: "foo-2.0_1", repository: "custom"},
-		{pkgver: "baz-4.0_1", repository: "restricted", unavailable: "not supported on aarch64-musl"},
+		{pkgver: "baz-4.0_1", repository: "restricted", archMismatch: true},
 	}
 	got, err := selectResults("3,1-2 3", results)
 	if err != nil || len(got) != 3 || got[0] != results[2] || got[1] != results[0] || got[2] != results[1] {
 		t.Fatalf("multi-selection: %+v, %v", got, err)
 	}
-	for _, text := range []string{"2 4", "2,5", "0", "6", "3-1", "abc"} {
+	for _, text := range []string{"2 4", "0", "6", "3-1", "abc"} {
 		if got, err := selectResults(text, results); err == nil || len(got) != 0 {
 			t.Errorf("expected %q to fail without selecting packages, got %+v, %v", text, got, err)
 		}
 	}
+	if got, err := selectResults("2,5", results); err != nil || len(got) != 2 || !got[1].archMismatch {
+		t.Fatalf("mismatched recipe must remain selectable: %+v, %v", got, err)
+	}
 	if got, err := selectResults("  ", results); err != nil || len(got) != 0 {
 		t.Fatalf("cancel: %+v, %v", got, err)
+	}
+}
+
+func TestCommonRepositoryColors(t *testing.T) {
+	used := make(map[int]string)
+	for _, name := range []string{"main", "nonfree", "multilib", "multilib-nonfree", "debug", "voidlinuxcn", "community", "restricted"} {
+		color := repositoryColor(name)
+		if previous := used[color]; previous != "" {
+			t.Errorf("%s and %s use the same color", name, previous)
+		}
+		used[color] = name
 	}
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,7 +65,7 @@ func supportsArch(patterns []string, arch string) bool {
 	return len(patterns) == 0 || strings.HasPrefix(patterns[len(patterns)-1], "~")
 }
 
-func (a app) build(index catalog, p recipe, install bool) error {
+func (a app) build(index catalog, p recipe, install bool, flags []string) error {
 	if os.Geteuid() == 0 {
 		return fmt.Errorf("run vcn as a regular user; only XBPS installation uses sudo")
 	}
@@ -74,9 +73,7 @@ func (a app) build(index catalog, p recipe, install bool) error {
 	if err != nil {
 		return fmt.Errorf("cannot detect the Void XBPS architecture: %w", err)
 	}
-	if !supportsArch(p.Arch, arch) {
-		return fmt.Errorf("%s does not support %s", p.Name, arch)
-	}
+	mismatch := !supportsArch(p.Arch, arch)
 	if err := os.MkdirAll(a.cache, 0700); err != nil {
 		return err
 	}
@@ -114,9 +111,15 @@ func (a app) build(index catalog, p recipe, install bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\n%s %s\n%s at %s\n\n%s\n\n%s\n\nBuild this recipe? [y/N] ", p.Name, p.Version, p.Git, p.Commit, files, data)
-	in := bufio.NewScanner(os.Stdin)
-	if !in.Scan() || !slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(in.Text()))) {
+	fmt.Printf("\n%s %s\n%s at %s\n\n%s\n\n%s\n", p.Name, p.Version, p.Git, p.Commit, files, data)
+	if mismatch {
+		fmt.Fprintf(os.Stderr, "vcn: %s does not declare support for %s (archs: %s).\n", p.Name, arch, strings.Join(p.Arch, " "))
+		fmt.Print("Attempt this build anyway? [y/N] ")
+	} else {
+		fmt.Print("Build this recipe? [y/N] ")
+	}
+	answer, _ := readInput()
+	if !slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(answer))) {
 		return fmt.Errorf("build cancelled")
 	}
 	if p.Provider == "community" {
@@ -132,7 +135,11 @@ func (a app) build(index catalog, p recipe, install bool) error {
 	if err := writeFile(filepath.Join(tree, "etc", "conf.vcn"), []byte("XBPS_ALLOW_RESTRICTED=yes\n")); err != nil {
 		return err
 	}
-	if err := invoke(tree, "./xbps-src", "-c", "vcn", "pkg", p.Pkgbase); err != nil {
+	args := []string{"-c", "vcn"}
+	if mismatch {
+		args = append(args, "-b")
+	}
+	if err := invoke(tree, "./xbps-src", append(args, "pkg", p.Pkgbase)...); err != nil {
 		return err
 	}
 
@@ -148,7 +155,7 @@ func (a app) build(index catalog, p recipe, install bool) error {
 			if !install {
 				return nil
 			}
-			if err := invoke("", "sudo", "xbps-install", "-R", repo, pkgver); err != nil {
+			if err := invokeXBPS("xbps-install", append(slices.Clone(flags), "--repository", repo, "--", pkgver)...); err != nil {
 				return err
 			}
 			installed, err := capture("", "xbps-query", "-p", "pkgver", p.Name)
@@ -168,7 +175,7 @@ func (a app) build(index catalog, p recipe, install bool) error {
 	return fmt.Errorf("expected XBPS artifact for %s not found", pkgver)
 }
 
-func (a app) upgrade(index catalog) error {
+func (a app) upgrade(index catalog, flags []string) error {
 	entries, err := os.ReadDir(a.state)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -200,12 +207,19 @@ func (a app) upgrade(index catalog) error {
 		if err != nil || installed != old.Name+"-"+old.Version || current.Version == old.Version {
 			continue
 		}
-		var versionOrder *exec.ExitError
-		cmp := command("", "xbps-uhelper", "cmpver", current.Version, old.Version).Run()
-		if !errors.As(cmp, &versionOrder) || versionOrder.ExitCode() != 1 {
+		order, err := compareVersions(current.Version, old.Version)
+		if err != nil {
+			failures = append(failures, err)
 			continue
 		}
-		if err := a.build(index, current, true); err != nil {
+		if order != 1 {
+			continue
+		}
+		if slices.Contains(flags, "-n") {
+			fmt.Printf("%s-%s -> %s local build\n", old.Name, old.Version, current.Version)
+			continue
+		}
+		if err := a.build(index, current, true, flags); err != nil {
 			failures = append(failures, err)
 		}
 	}

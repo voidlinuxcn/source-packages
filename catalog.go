@@ -114,29 +114,43 @@ func (a app) index(refresh bool) (catalog, error) {
 		return catalog{}, err
 	}
 	path := filepath.Join(a.cache, catalogCache)
+	var cached catalog
 	if !refresh {
 		if data, err := os.ReadFile(path); err == nil {
-			return decodeCatalog(data)
+			cached, err = decodeCatalog(data)
+			if err != nil {
+				cached = catalog{}
+			} else if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) < 6*time.Hour {
+				return cached, nil
+			}
 		}
 	}
+	data, err := downloadCatalog()
+	var current catalog
+	if err == nil {
+		current, err = decodeCatalog(data)
+	}
+	if err != nil {
+		if cached.Schema != 0 {
+			fmt.Fprintf(os.Stderr, "vcn: catalog refresh failed; using cached recipes: %v\n", err)
+			return cached, nil
+		}
+		return current, err
+	}
+	return current, writeFile(path, data)
+}
+
+func downloadCatalog() ([]byte, error) {
 	client := &http.Client{Timeout: 25 * time.Second}
 	resp, err := client.Get(catalogURL)
 	if err != nil {
-		return catalog{}, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return catalog{}, fmt.Errorf("catalog returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("catalog returned HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err != nil {
-		return catalog{}, err
-	}
-	c, err := decodeCatalog(data)
-	if err != nil {
-		return c, err
-	}
-	return c, writeFile(path, data)
+	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }
 
 func writeFile(path string, data []byte) error {
