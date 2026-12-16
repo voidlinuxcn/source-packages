@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -143,5 +145,41 @@ func TestCommonRepositoryColors(t *testing.T) {
 			t.Errorf("%s and %s use the same color", name, previous)
 		}
 		used[color] = name
+	}
+}
+
+func TestDiffRecipeAndReplaceDir(t *testing.T) {
+	root := t.TempDir()
+	oldDir := filepath.Join(root, "old")
+	newDir := filepath.Join(root, "new")
+	if err := os.MkdirAll(oldDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(newDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldDir, "template"), []byte("version=1.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "template"), []byte("version=1.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	diffText, changed, err := diffRecipe(oldDir, newDir, false)
+	if err != nil || changed || diffText != "" {
+		t.Fatalf("identical recipes: changed=%v err=%v diff=%q", changed, err, diffText)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "template"), []byte("version=2.0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	diffText, changed, err = diffRecipe(oldDir, newDir, false)
+	if err != nil || !changed || !strings.Contains(diffText, "-version=1.0") || !strings.Contains(diffText, "+version=2.0") {
+		t.Fatalf("modified recipes: changed=%v err=%v diff=%q", changed, err, diffText)
+	}
+	if err := replaceDir(newDir, oldDir); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(oldDir, "template"))
+	if err != nil || string(got) != "version=2.0\n" {
+		t.Fatalf("replaceDir result: %q, %v", got, err)
 	}
 }

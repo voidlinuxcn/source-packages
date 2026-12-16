@@ -54,6 +54,38 @@ func checkout(dir, url, commit string) error {
 	return invoke(dir, "git", "checkout", "--quiet", "--detach", commit)
 }
 
+func isTrackedInGit(repo, relPath string) bool {
+	return command(repo, "git", "ls-files", "--error-unmatch", "--", relPath).Run() == nil
+}
+
+// diffRecipe compares two recipe directories using git diff --no-index.
+func diffRecipe(oldDir, newDir string, color bool) (string, bool, error) {
+	colorArg := "--color=never"
+	if color {
+		colorArg = "--color=always"
+	}
+	cmd := command("", "git", "diff", "--no-index", colorArg, "--", oldDir, newDir)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return "", false, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return string(out), true, nil
+	}
+	return "", false, fmt.Errorf("git diff: %w", err)
+}
+
+func replaceDir(src, dst string) error {
+	if err := os.RemoveAll(dst); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
+		return err
+	}
+	return invoke("", "cp", "-a", src, dst)
+}
+
 // Match XBPS archs in declaration order, including negated shell patterns.
 func supportsArch(patterns []string, arch string) bool {
 	for _, pattern := range patterns {
@@ -102,16 +134,51 @@ func (a app) build(index catalog, p recipe, install bool, flags []string) error 
 			return err
 		}
 	}
-	template := filepath.Join(recipeTree, recipeDir, "template")
-	data, err := os.ReadFile(template)
-	if err != nil {
-		return err
+	sourceDir := filepath.Join(recipeTree, recipeDir)
+	destination := filepath.Join(tree, recipeDir)
+	cachedRecipe := filepath.Join(a.cache, "recipes", p.Pkgbase)
+
+	var previousDir string
+	if p.Provider == "community" {
+		if _, err := os.Lstat(destination); err == nil {
+			if isTrackedInGit(tree, recipeDir) {
+				return fmt.Errorf("refusing to overwrite upstream package %s", destination)
+			}
+			previousDir = destination
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		} else if _, err := os.Lstat(cachedRecipe); err == nil {
+			previousDir = cachedRecipe
+		}
 	}
-	files, err := capture(recipeTree, "git", "ls-tree", "-r", "--name-only", p.Commit, "--", recipeDir)
-	if err != nil {
-		return err
+
+	if previousDir != "" {
+		diffText, changed, err := diffRecipe(previousDir, sourceDir, searchColors())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("\n%s %s\n%s at %s\n\n", p.Name, p.Version, p.Git, p.Commit)
+		if !changed {
+			fmt.Println("nothing changed")
+		} else {
+			fmt.Print(diffText)
+			if !strings.HasSuffix(diffText, "\n") {
+				fmt.Println()
+			}
+		}
+	} else {
+		template := filepath.Join(sourceDir, "template")
+		data, err := os.ReadFile(template)
+		if err != nil {
+			return err
+		}
+		files, err := capture(recipeTree, "git", "ls-tree", "-r", "--name-only", p.Commit, "--", recipeDir)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("\n%s %s\n%s at %s\n\n%s\n\n%s\n", p.Name, p.Version, p.Git, p.Commit, files, data)
 	}
-	fmt.Printf("\n%s %s\n%s at %s\n\n%s\n\n%s\n", p.Name, p.Version, p.Git, p.Commit, files, data)
+
 	if mismatch {
 		fmt.Fprintf(os.Stderr, "vcn: %s does not declare support for %s (archs: %s).\n", p.Name, arch, strings.Join(p.Arch, " "))
 		fmt.Print("Attempt this build anyway? [y/N] ")
@@ -123,14 +190,13 @@ func (a app) build(index catalog, p recipe, install bool, flags []string) error 
 		return fmt.Errorf("build cancelled")
 	}
 	if p.Provider == "community" {
-		destination := filepath.Join(tree, recipeDir)
-		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("refusing to overwrite %s", destination)
-		}
-		defer os.RemoveAll(destination)
-		if err := invoke("", "cp", "-a", filepath.Join(recipeTree, recipeDir), destination); err != nil {
+		if err := replaceDir(sourceDir, cachedRecipe); err != nil {
 			return err
 		}
+		if err := replaceDir(sourceDir, destination); err != nil {
+			return err
+		}
+		defer os.RemoveAll(destination)
 	}
 	if err := writeFile(filepath.Join(tree, "etc", "conf.vcn"), []byte("XBPS_ALLOW_RESTRICTED=yes\n")); err != nil {
 		return err
