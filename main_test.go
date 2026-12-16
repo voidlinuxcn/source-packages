@@ -183,3 +183,42 @@ func TestDiffRecipeAndReplaceDir(t *testing.T) {
 		t.Fatalf("replaceDir result: %q, %v", got, err)
 	}
 }
+
+func TestCatalogMirrorConfig(t *testing.T) {
+	t.Setenv("VCN_MIRROR", "")
+	root := t.TempDir()
+	userCfg := filepath.Join(root, "user.conf")
+	sysCfg := filepath.Join(root, "sys.conf")
+	a := app{configs: []string{userCfg, sysCfg}}
+
+	// Default fallback when no config files exist.
+	gotURL, gotCache, err := a.catalogSource()
+	if err != nil || gotURL != catalogURL || gotCache != catalogCache {
+		t.Fatalf("default source: %q %q %v", gotURL, gotCache, err)
+	}
+
+	// System config selects gitlab.
+	if err := os.WriteFile(sysCfg, []byte("# comment\nmirror = gitlab\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gotURL, gotCache, err = a.catalogSource()
+	if err != nil || gotURL != gitlabCatalogURL || gotCache != "packages.gitlab.json" {
+		t.Fatalf("system gitlab config: %q %q %v", gotURL, gotCache, err)
+	}
+
+	// User config overrides system config.
+	if err := os.WriteFile(userCfg, []byte("mirror=\"https://mirror.example/packages.json\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gotURL, gotCache, err = a.catalogSource()
+	if err != nil || gotURL != "https://mirror.example/packages.json" || !strings.HasPrefix(gotCache, "packages-") {
+		t.Fatalf("user custom config: %q %q %v", gotURL, gotCache, err)
+	}
+
+	// Environment variable overrides config files.
+	t.Setenv("VCN_MIRROR", "github")
+	gotURL, gotCache, err = a.catalogSource()
+	if err != nil || gotURL != githubCatalogURL || gotCache != "packages.json" {
+		t.Fatalf("env override: %q %q %v", gotURL, gotCache, err)
+	}
+}

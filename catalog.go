@@ -1,19 +1,28 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
-const upstream = "https://github.com/void-linux/void-packages.git"
+const (
+	upstream         = "https://github.com/void-linux/void-packages.git"
+	githubCatalogURL = "https://voidlinuxcn.github.io/source-packages/api/v1/packages.json"
+	gitlabCatalogURL = "https://voidlinuxcn.gitlab.io/source-packages/api/v1/packages.json"
+	systemConfigPath = "/etc/vcn.conf"
+)
 
-var catalogURL = "https://voidlinuxcn.github.io/source-packages/api/v1/packages.json"
+var catalogURL = githubCatalogURL
 var catalogCache = "packages.json"
 
 var validName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
@@ -84,7 +93,10 @@ func (c catalog) find(name string) (recipe, bool) {
 	return recipe{}, false
 }
 
-type app struct{ cache, state string }
+type app struct {
+	cache, state string
+	configs      []string
+}
 
 func newApp() (app, error) {
 	cache, err := os.UserCacheDir()
@@ -99,7 +111,86 @@ func newApp() (app, error) {
 		}
 		state = filepath.Join(home, ".local", "state")
 	}
-	return app{filepath.Join(cache, "vcn"), filepath.Join(state, "vcn")}, nil
+	var configs []string
+	if cfgDir, err := os.UserConfigDir(); err == nil {
+		configs = append(configs, filepath.Join(cfgDir, "vcn", "config"))
+	}
+	configs = append(configs, systemConfigPath)
+	return app{filepath.Join(cache, "vcn"), filepath.Join(state, "vcn"), configs}, nil
+}
+
+func resolveMirrorValue(value string) (string, string, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "github":
+		return githubCatalogURL, "packages.json", nil
+	case "gitlab":
+		return gitlabCatalogURL, "packages.gitlab.json", nil
+	}
+	trimmed := strings.TrimSpace(value)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return "", "", fmt.Errorf("invalid mirror %q (expected github, gitlab, or https:// URL)", value)
+	}
+	switch trimmed {
+	case githubCatalogURL:
+		return trimmed, "packages.json", nil
+	case gitlabCatalogURL:
+		return trimmed, "packages.gitlab.json", nil
+	default:
+		sum := sha256.Sum256([]byte(trimmed))
+		return trimmed, fmt.Sprintf("packages-%x.json", sum[:8]), nil
+	}
+}
+
+func parseConfigMirror(path string) (string, bool, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	var mirror string
+	var found bool
+	for idx, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			return "", false, fmt.Errorf("%s:%d: expected key=value", path, idx+1)
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		switch key {
+		case "mirror":
+			mirror = val
+			found = val != ""
+		default:
+			return "", false, fmt.Errorf("%s:%d: unknown option %q", path, idx+1, key)
+		}
+	}
+	return mirror, found, nil
+}
+
+func (a app) catalogSource() (string, string, error) {
+	if env := strings.TrimSpace(os.Getenv("VCN_MIRROR")); env != "" {
+		return resolveMirrorValue(env)
+	}
+	for _, path := range a.configs {
+		mirror, ok, err := parseConfigMirror(path)
+		if err != nil {
+			return "", "", err
+		}
+		if ok {
+			return resolveMirrorValue(mirror)
+		}
+	}
+	return catalogURL, catalogCache, nil
 }
 
 func (a app) index(refresh bool) (catalog, error) {
@@ -110,10 +201,14 @@ func (a app) index(refresh bool) (catalog, error) {
 		}
 		return decodeCatalog(data)
 	}
+	sourceURL, cacheFile, err := a.catalogSource()
+	if err != nil {
+		return catalog{}, err
+	}
 	if err := os.MkdirAll(a.cache, 0700); err != nil {
 		return catalog{}, err
 	}
-	path := filepath.Join(a.cache, catalogCache)
+	path := filepath.Join(a.cache, cacheFile)
 	var cached catalog
 	if !refresh {
 		if data, err := os.ReadFile(path); err == nil {
@@ -125,7 +220,7 @@ func (a app) index(refresh bool) (catalog, error) {
 			}
 		}
 	}
-	data, err := downloadCatalog()
+	data, err := downloadCatalog(sourceURL)
 	var current catalog
 	if err == nil {
 		current, err = decodeCatalog(data)
@@ -140,9 +235,9 @@ func (a app) index(refresh bool) (catalog, error) {
 	return current, writeFile(path, data)
 }
 
-func downloadCatalog() ([]byte, error) {
+func downloadCatalog(sourceURL string) ([]byte, error) {
 	client := &http.Client{Timeout: 25 * time.Second}
-	resp, err := client.Get(catalogURL)
+	resp, err := client.Get(sourceURL)
 	if err != nil {
 		return nil, err
 	}

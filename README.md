@@ -34,6 +34,17 @@ vcn remove NAME
 
 源码构建前会显示配方、文件清单和固定 Git 提交。构建使用普通用户，安装由 XBPS 执行。`-n` 或 `--dry-run` 只显示计划。`vcn sync` 刷新源码目录，`vcn install -S` 同步 XBPS 仓库。源码目录刷新失败时，混搜仍能显示 XBPS 结果。
 
+### 切换社区源镜像
+
+`vcn` 支持通过配置文件或环境变量切换社区配方索引源（按优先级从高到低生效：`VCN_MIRROR` > `~/.config/vcn/config` > `/etc/vcn.conf`）：
+
+```ini
+# ~/.config/vcn/config 或 /etc/vcn.conf
+mirror = gitlab
+```
+
+可选值：`github`（GitHub Pages + GitHub 社区仓库）、`gitlab`（GitLab Pages + `gitlab.com/voidlinuxcn/pkg-*`）或自定义 `https://...` 索引地址。不同镜像使用独立的本地缓存文件，切换后无需手动清缓存。
+
 ## 收录配方
 
 每个仓库保留 `srcpkgs/<pkgbase>/template` 和完整的配方文件。在 `repositories.txt` 加入包名。CI 从经过审核的配方分支生成索引，记录版本、架构、仓库地址和提交号，并定时刷新。索引生成只读取模板元数据。第一版收录单输出、依赖可从 Void 软件源取得的配方。
